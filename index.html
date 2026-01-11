@@ -3,70 +3,92 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
-  <title>DinoPret (Canvas Prototype)</title>
+  <title>DinoPret</title>
   <style>
-    html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}
-    canvas{display:block;width:100vw;height:100vh;touch-action:none}
+    html,body{margin:0;padding:0;background:#071021;overflow:hidden;height:100%}
+    /* iOS: canvas vullen met echte zichtbare hoogte */
+    canvas{
+      display:block;
+      position:fixed;
+      left:0; top:0;
+      width:100vw;
+      height:100dvh; /* moderne iOS */
+      touch-action:none;
+      -webkit-tap-highlight-color: transparent;
+    }
   </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+
 <script>
 (() => {
-  // ----------------------------
-  // Canvas + scaling
-  // ----------------------------
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
-  let W=0,H=0, DPR=1;
 
-  function resize(){
+  let W=0, H=0, DPR=1;
+
+  function fitCanvasToViewport(){
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+
+    // Zet CSS size exact op zichtbare viewport (iOS adresbalk proof)
+    canvas.style.width  = vw + 'px';
+    canvas.style.height = vh + 'px';
+
+    const rect = canvas.getBoundingClientRect();
+    W = rect.width;
+    H = rect.height;
+
     DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    W = Math.floor(window.innerWidth);
-    H = Math.floor(window.innerHeight);
-    canvas.width = Math.floor(W * DPR);
-    canvas.height = Math.floor(H * DPR);
+    canvas.width  = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+
+    // 1 unit = 1 CSS pixel
     ctx.setTransform(DPR,0,0,DPR,0,0);
   }
-  window.addEventListener('resize', resize, {passive:true});
-  resize();
 
-  // ----------------------------
-  // Tiny audio (no files needed)
-  // ----------------------------
+  window.addEventListener('resize', fitCanvasToViewport, {passive:true});
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', fitCanvasToViewport, {passive:true});
+    window.visualViewport.addEventListener('scroll', fitCanvasToViewport, {passive:true});
+  }
+  fitCanvasToViewport();
+
+  // ---------- Audio (optioneel) ----------
   let audioOn = true;
   let audioCtx = null;
-  function beep(freq=660, dur=0.08, type='sine'){
+  function beep(freq=660, dur=0.08){
     if(!audioOn) return;
     try{
       if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const t0 = audioCtx.currentTime;
       const o = audioCtx.createOscillator();
       const g = audioCtx.createGain();
-      o.type = type; o.frequency.value = freq;
+      o.type = 'sine';
+      o.frequency.value = freq;
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.2, t0+0.01);
+      g.gain.exponentialRampToValueAtTime(0.18, t0+0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
       o.connect(g); g.connect(audioCtx.destination);
       o.start(t0); o.stop(t0+dur+0.02);
     }catch(e){}
   }
 
-  // ----------------------------
-  // Helpers
-  // ----------------------------
+  // ---------- Helpers ----------
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const rnd=(a,b)=>a+Math.random()*(b-a);
   const pick=(arr)=>arr[(Math.random()*arr.length)|0];
 
   const COLORS = [
-    {name:'groene',  fill:'#46d07d', dark:'#2aa65b'},
-    {name:'blauwe',  fill:'#4aa3ff', dark:'#2c77c9'},
-    {name:'gele',    fill:'#ffd34a', dark:'#d2aa2a'},
-    {name:'roze',    fill:'#ff6fb3', dark:'#c94d86'}
+    {name:'groene', fill:'#46d07d', dark:'#2aa65b'},
+    {name:'blauwe', fill:'#4aa3ff', dark:'#2c77c9'},
+    {name:'gele',   fill:'#ffd34a', dark:'#d2aa2a'},
+    {name:'roze',   fill:'#ff6fb3', dark:'#c94d86'}
   ];
 
-  function roundedRect(x,y,w,h,r){
+  function rr(x,y,w,h,r){
     r = Math.min(r, w/2, h/2);
     ctx.beginPath();
     ctx.moveTo(x+r,y);
@@ -77,7 +99,7 @@
     ctx.closePath();
   }
 
-  function drawShadowed(fn){
+  function shadow(fn){
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.35)';
     ctx.shadowBlur = 18;
@@ -86,731 +108,361 @@
     ctx.restore();
   }
 
-  function drawButton(btn){
-    drawShadowed(()=>{
-      ctx.fillStyle = btn.bg;
-      roundedRect(btn.x,btn.y,btn.w,btn.h, Math.min(22, btn.h/2));
-      ctx.fill();
-    });
-    ctx.fillStyle = '#0b1220';
-    ctx.font = `700 ${Math.floor(btn.h*0.38)}px system-ui`;
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    ctx.fillText(btn.label, btn.x+btn.w/2, btn.y+btn.h/2);
+  // Touch → canvas coords (FIX voor “ernaast moeten tikken”)
+  function toCanvasPos(e){
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    const y = (e.clientY - rect.top)  * (H / rect.height);
+    return {x,y};
   }
 
-  function pointInRect(px,py,r){
-    return px>=r.x && px<=r.x+r.w && py>=r.y && py<=r.y+r.h;
-  }
+  function inRect(p,r){ return p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h; }
 
-  // ----------------------------
-  // Cute dino drawing (procedural)
-  // ----------------------------
-  function drawDino(x,y,s, colFill, colDark, mood='smile'){
+  // ---------- Dino tekenfunctie (simpel maar “cute”) ----------
+  function drawDino(cx,cy,scale, fill, dark){
     ctx.save();
-    ctx.translate(x,y);
-    ctx.scale(s,s);
+    ctx.translate(cx,cy);
+    ctx.scale(scale,scale);
 
     // body
-    ctx.fillStyle = colFill;
-    ctx.beginPath();
-    ctx.ellipse(0, 14, 34, 26, 0, 0, Math.PI*2);
-    ctx.fill();
-
-    // belly
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    ctx.beginPath();
-    ctx.ellipse(6, 18, 18, 14, 0.2, 0, Math.PI*2);
-    ctx.fill();
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.ellipse(0, 12, 34, 26, 0, 0, Math.PI*2); ctx.fill();
 
     // head
-    ctx.fillStyle = colFill;
-    ctx.beginPath();
-    ctx.ellipse(14, -8, 26, 22, -0.2, 0, Math.PI*2);
-    ctx.fill();
+    ctx.beginPath(); ctx.ellipse(16, -10, 26, 22, -0.2, 0, Math.PI*2); ctx.fill();
 
-    // snout
-    ctx.fillStyle = colDark;
+    // belly
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath(); ctx.ellipse(8, 16, 18, 14, 0.2, 0, Math.PI*2); ctx.fill();
+
+    // tail
+    ctx.fillStyle = dark;
     ctx.beginPath();
-    ctx.ellipse(28, -6, 10, 8, 0, 0, Math.PI*2);
+    ctx.moveTo(-28, 16);
+    ctx.quadraticCurveTo(-54, 4, -58, 20);
+    ctx.quadraticCurveTo(-42, 36, -26, 26);
+    ctx.closePath();
     ctx.fill();
 
     // spikes
-    ctx.fillStyle = colDark;
     for(let i=0;i<4;i++){
       ctx.beginPath();
-      ctx.moveTo(-14 + i*10, -6);
-      ctx.lineTo(-8 + i*10, -18);
-      ctx.lineTo(-2 + i*10, -6);
+      ctx.moveTo(-14 + i*10, -8);
+      ctx.lineTo(-8 + i*10, -20);
+      ctx.lineTo(-2 + i*10, -8);
       ctx.closePath();
       ctx.fill();
     }
 
-    // tail
-    ctx.fillStyle = colDark;
-    ctx.beginPath();
-    ctx.moveTo(-30, 18);
-    ctx.quadraticCurveTo(-52, 8, -58, 22);
-    ctx.quadraticCurveTo(-44, 36, -30, 28);
-    ctx.closePath();
-    ctx.fill();
-
     // legs
-    ctx.fillStyle = colDark;
-    roundedRect(-10, 34, 12, 14, 6); ctx.fill();
-    roundedRect(10, 34, 12, 14, 6); ctx.fill();
+    rr(-10, 34, 12, 14, 6); ctx.fill();
+    rr(10, 34, 12, 14, 6); ctx.fill();
 
     // eye
-    ctx.fillStyle = '#0b1220';
-    ctx.beginPath(); ctx.ellipse(18,-12,4.6,5.2,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#071021';
+    ctx.beginPath(); ctx.ellipse(20,-14,4.6,5.2,0,0,Math.PI*2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.beginPath(); ctx.ellipse(19.5,-13.5,1.6,1.6,0,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(21.5,-15.5,1.6,1.6,0,0,Math.PI*2); ctx.fill();
 
-    // mouth
-    ctx.strokeStyle = '#0b1220';
+    // smile
+    ctx.strokeStyle = '#071021';
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    if(mood==='smile'){
-      ctx.arc(20, -3, 7, 0.15*Math.PI, 0.95*Math.PI, false);
-    }else{
-      ctx.arc(20, 0, 7, 1.1*Math.PI, 1.9*Math.PI, false);
-    }
+    ctx.arc(22, -4, 7, 0.15*Math.PI, 0.95*Math.PI, false);
     ctx.stroke();
 
     ctx.restore();
   }
 
-  // ----------------------------
-  // Confetti
-  // ----------------------------
-  const confetti = [];
-  function spawnConfetti(cx,cy){
-    for(let i=0;i<26;i++){
-      confetti.push({
-        x:cx, y:cy,
-        vx:rnd(-3,3), vy:rnd(-7,-2),
-        g:rnd(0.18,0.28),
-        s:rnd(4,8),
-        a:1,
-        c:pick(COLORS).fill,
-        r:rnd(0,Math.PI*2)
-      });
+  // ---------- Background (rustiger, mooier) ----------
+  function drawBg(){
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'#0b1a3b');
+    g.addColorStop(1,'#071021');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,W,H);
+
+    // zachte “mist” blobs
+    ctx.save();
+    ctx.globalAlpha = 0.15;
+    for(let i=0;i<7;i++){
+      const t = performance.now()*0.0005;
+      const x = (i+1)*W/8 + Math.sin(t+i*1.7)*40;
+      const y = H*0.18 + Math.cos(t+i*1.2)*24;
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      ctx.ellipse(x,y, 70, 26, 0, 0, Math.PI*2);
+      ctx.fill();
     }
-  }
-  function updateConfetti(){
-    for(let i=confetti.length-1;i>=0;i--){
-      const p=confetti[i];
-      p.vy += p.g;
-      p.x += p.vx;
-      p.y += p.vy;
-      p.r += 0.12;
-      p.a -= 0.012;
-      if(p.a<=0 || p.y>H+50) confetti.splice(i,1);
-    }
-  }
-  function drawConfetti(){
-    for(const p of confetti){
-      ctx.save();
-      ctx.globalAlpha = clamp(p.a,0,1);
-      ctx.translate(p.x,p.y);
-      ctx.rotate(p.r);
-      ctx.fillStyle = p.c;
-      ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s);
-      ctx.restore();
-    }
+    ctx.restore();
+
+    // grond
+    ctx.fillStyle = 'rgba(70,208,125,0.10)';
+    ctx.fillRect(0,H*0.78,W,H*0.22);
   }
 
-  // ----------------------------
-  // UI text
-  // ----------------------------
+  // ---------- UI ----------
   function drawTitle(text, y){
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.font = `900 ${Math.floor(Math.min(W,H)*0.06)}px system-ui`;
-    ctx.textAlign='center';
-    ctx.textBaseline='top';
+    ctx.fillStyle='rgba(255,255,255,0.95)';
+    ctx.font = `900 ${Math.floor(Math.min(W,H)*0.07)}px system-ui`;
+    ctx.textAlign='center'; ctx.textBaseline='top';
     ctx.fillText(text, W/2, y);
   }
   function drawSub(text, y){
-    ctx.fillStyle = 'rgba(255,255,255,0.82)';
-    ctx.font = `700 ${Math.floor(Math.min(W,H)*0.034)}px system-ui`;
-    ctx.textAlign='center';
-    ctx.textBaseline='top';
+    ctx.fillStyle='rgba(255,255,255,0.80)';
+    ctx.font = `800 ${Math.floor(Math.min(W,H)*0.034)}px system-ui`;
+    ctx.textAlign='center'; ctx.textBaseline='top';
     ctx.fillText(text, W/2, y);
   }
 
-  // ----------------------------
-  // Game states
-  // ----------------------------
-  const State = {
-    HOME:'home',
-    TAP:'tap',
-    DRAG:'drag',
-    MEMORY:'memory'
-  };
-  let state = State.HOME;
-
-  let score = 0;
-  let best = 0;
-
-  const topBar = {
-    pad: () => Math.max(12, Math.min(22, W*0.03)),
-    h: () => Math.max(54, Math.min(70, H*0.09))
-  };
-
-  const buttons = [];
-
-  function setHome(){
-    state = State.HOME;
-    buttons.length=0;
-
-    const bw = Math.min(520, W*0.82);
-    const bh = Math.max(64, Math.min(86, H*0.11));
-    const gap = Math.max(14, Math.min(18, H*0.02));
-    const startY = H*0.40;
-
-    buttons.push({id:'tap',    label:'Tik de Dino', x:(W-bw)/2, y:startY,           w:bw, h:bh, bg:'#46d07d'});
-    buttons.push({id:'drag',   label:'Sleep het Ei', x:(W-bw)/2, y:startY+bh+gap,  w:bw, h:bh, bg:'#ffd34a'});
-    buttons.push({id:'memory', label:'Dino Memory',  x:(W-bw)/2, y:startY+(bh+gap)*2,w:bw, h:bh, bg:'#4aa3ff'});
-
-    const sw = Math.min(220, W*0.36);
-    const sh = Math.max(46, Math.min(60, H*0.08));
-    buttons.push({id:'sound', label: audioOn ? 'Geluid: Aan' : 'Geluid: Uit', x:(W-sw)/2, y:startY+(bh+gap)*3+gap*0.7, w:sw, h:sh, bg:'#ff6fb3'});
-  }
-
-  // ---- TAP game (find the correct dino)
-  let tapTarget = null;
-  let tapDinos = [];
-
-  function startTap(){
-    state = State.TAP;
-    score = 0;
-    nextTapRound();
-  }
-
-  function nextTapRound(){
-    tapTarget = pick(COLORS);
-    const choices = [...COLORS].sort(()=>Math.random()-0.5).slice(0,3);
-    if(!choices.some(c=>c.name===tapTarget.name)){
-      choices[(Math.random()*3)|0] = tapTarget;
-    }
-    tapDinos = [];
-
-    const areaY = topBar.h() + topBar.pad()*1.2;
-    const areaH = H - areaY - topBar.pad()*1.2;
-    const slots = 3;
-    for(let i=0;i<slots;i++){
-      const cx = (W/(slots+1))*(i+1);
-      const cy = areaY + areaH*0.52;
-      const s  = Math.min(2.2, Math.max(1.5, Math.min(W,H)/320));
-      const c = choices[i];
-      tapDinos.push({
-        color:c,
-        cx, cy,
-        r: 64*s,
-        hit:{x:cx-90*s,y:cy-120*s,w:180*s,h:210*s}
-      });
-    }
-  }
-
-  // ---- DRAG game (egg to nest)
-  let eggs=[], nests=[], draggingEgg=null, dragOff={x:0,y:0};
-
-  function startDrag(){
-    state = State.DRAG;
-    score = 0;
-    setupDrag();
-  }
-
-  function setupDrag(){
-    eggs=[]; nests=[]; draggingEgg=null;
-
-    const used = [...COLORS].sort(()=>Math.random()-0.5).slice(0,3);
-
-    const pad = topBar.pad();
-    const areaY = topBar.h() + pad;
-    const areaH = H - areaY - pad;
-
-    // nests bottom row
-    const ny = areaY + areaH*0.70;
-    for(let i=0;i<3;i++){
-      const c = used[i];
-      const w = Math.min(220, W*0.26);
-      const h = Math.min(160, H*0.20);
-      const x = (W/3)*i + (W/3 - w)/2;
-      nests.push({color:c, x, y:ny, w, h, filled:false});
-    }
-
-    // eggs top row shuffled
-    const exY = areaY + areaH*0.28;
-    const order = used.slice().sort(()=>Math.random()-0.5);
-    for(let i=0;i<3;i++){
-      const c = order[i];
-      const r = Math.min(56, Math.max(42, Math.min(W,H)*0.06));
-      const x = (W/3)*i + W/6;
-      eggs.push({color:c, x, y:exY, r, homeX:x, homeY:exY, placed:false});
-    }
-  }
-
-  function drawEgg(e){
-    // egg with dots
-    ctx.save();
-    ctx.translate(e.x,e.y);
-    drawShadowed(()=>{
-      ctx.fillStyle = e.color.fill;
-      ctx.beginPath();
-      ctx.ellipse(0,0,e.r*0.78,e.r,0,0,Math.PI*2);
+  function drawPill(x,y,w,h,fill){
+    shadow(()=>{
+      ctx.fillStyle=fill;
+      rr(x,y,w,h, h/2);
       ctx.fill();
     });
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    for(let i=0;i<6;i++){
-      ctx.beginPath();
-      ctx.ellipse(rnd(-e.r*0.35,e.r*0.35), rnd(-e.r*0.35,e.r*0.35), rnd(3,6), rnd(3,6), 0,0,Math.PI*2);
-      ctx.fill();
-    }
-    ctx.restore();
   }
 
-  function drawNest(n){
-    ctx.save();
-    drawShadowed(()=>{
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
-      roundedRect(n.x,n.y,n.w,n.h,24);
-      ctx.fill();
-    });
+  function drawBtn(b){
+    const press = b.pressed ? 0.96 : 1.0;
+    const cx = b.x + b.w/2, cy = b.y + b.h/2;
 
-    // rim
-    ctx.strokeStyle = n.color.fill;
-    ctx.lineWidth = 5;
-    roundedRect(n.x+10,n.y+10,n.w-20,n.h-20,18);
-    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.scale(press,press);
+    ctx.translate(-cx,-cy);
+
+    drawPill(b.x,b.y,b.w,b.h,b.bg);
+
+    // icon dino links
+    const s = Math.min(2.0, b.h/72);
+    drawDino(b.x + b.h*0.55, b.y + b.h*0.55, s, '#ffffff', 'rgba(255,255,255,0.65)');
 
     // label
-    ctx.fillStyle='rgba(255,255,255,0.86)';
-    ctx.font=`800 ${Math.floor(Math.min(n.w,n.h)*0.16)}px system-ui`;
+    ctx.fillStyle = '#071021';
+    ctx.font = `900 ${Math.floor(b.h*0.36)}px system-ui`;
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(n.color.name, n.x+n.w/2, n.y+n.h/2);
+    ctx.fillText(b.label, b.x + b.w*0.60, b.y + b.h/2);
 
     ctx.restore();
   }
 
-  function allEggsPlaced(){
-    return eggs.every(e=>e.placed);
+  // ---------- Game states ----------
+  const State = { HOME:'home', TAP:'tap', DRAG:'drag', MEMORY:'memory' };
+  let state = State.HOME;
+  let score=0, best=0;
+
+  const buttons = [];
+  function layoutHome(){
+    buttons.length=0;
+    const bw = Math.min(560, W*0.86);
+    const bh = Math.max(76, Math.min(98, H*0.12));
+    const gap = Math.max(14, Math.min(18, H*0.02));
+    const startY = H*0.42;
+
+    buttons.push({id:'tap',    label:'Tik de Dino', x:(W-bw)/2, y:startY,                 w:bw, h:bh, bg:'#46d07d', pressed:false});
+    buttons.push({id:'drag',   label:'Sleep het Ei', x:(W-bw)/2, y:startY + (bh+gap),     w:bw, h:bh, bg:'#ffd34a', pressed:false});
+    buttons.push({id:'memory', label:'Dino Memory',  x:(W-bw)/2, y:startY + 2*(bh+gap),   w:bw, h:bh, bg:'#4aa3ff', pressed:false});
+
+    const sw = Math.min(260, W*0.46);
+    const sh = Math.max(56, Math.min(68, H*0.09));
+    buttons.push({id:'sound', label: audioOn?'Geluid: Aan':'Geluid: Uit', x:(W-sw)/2, y:startY + 3*(bh+gap) + gap*0.5, w:sw, h:sh, bg:'#ff6fb3', pressed:false});
   }
+  layoutHome();
 
-  // ---- MEMORY
-  let cards=[], firstPick=null, lock=false;
-
-  function startMemory(){
-    state = State.MEMORY;
-    score = 0;
-    setupMemory();
+  // TAP mini-game (kort, simpel)
+  let tapTarget=null;
+  let tapDinos=[];
+  function startTap(){
+    state=State.TAP; score=0;
+    nextTap();
   }
+  function nextTap(){
+    tapTarget = pick(COLORS);
+    const choices = [...COLORS].sort(()=>Math.random()-0.5).slice(0,3);
+    if(!choices.some(c=>c.name===tapTarget.name)) choices[(Math.random()*3)|0]=tapTarget;
 
-  function setupMemory(){
-    cards=[]; firstPick=null; lock=false;
-    const pairColors = [...COLORS].sort(()=>Math.random()-0.5).slice(0,3);
-    const deck = [...pairColors, ...pairColors].sort(()=>Math.random()-0.5);
+    tapDinos.length=0;
+    const top = Math.max(86, H*0.16);
+    const midY = top + (H-top)*0.52;
 
-    const pad = topBar.pad();
-    const areaY = topBar.h() + pad;
-    const areaH = H - areaY - pad;
-    const cols = 3, rows = 2;
-    const gap = Math.max(12, Math.min(18, W*0.03));
-    const cw = Math.min(220, (W - gap*(cols+1))/cols);
-    const ch = Math.min(220, (areaH - gap*(rows+1))/rows);
-    const startX = (W - (cw*cols + gap*(cols-1)))/2;
-    const startY = areaY + (areaH - (ch*rows + gap*(rows-1)))/2;
-
-    let k=0;
-    for(let r=0;r<rows;r++){
-      for(let c=0;c<cols;c++){
-        const x = startX + c*(cw+gap);
-        const y = startY + r*(ch+gap);
-        const color = deck[k++];
-        cards.push({x,y,w:cw,h:ch,color,faceUp:false,matched:false});
-      }
+    for(let i=0;i<3;i++){
+      const cx = (W/4)*(i+1);
+      const s = Math.min(3.0, Math.max(2.0, Math.min(W,H)/260));
+      const hit = {x:cx-120, y:midY-170, w:240, h:280};
+      tapDinos.push({cx, cy:midY, s, color:choices[i], hit});
     }
   }
 
-  function drawCard(card){
-    ctx.save();
-    // base
-    drawShadowed(()=>{
-      ctx.fillStyle = card.faceUp || card.matched ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.08)';
-      roundedRect(card.x,card.y,card.w,card.h,26);
-      ctx.fill();
-    });
+  // Topbar
+  function topbar(title){
+    const pad = Math.max(12, Math.min(18, W*0.03));
+    const h = Math.max(64, Math.min(76, H*0.10));
 
-    // border
-    ctx.strokeStyle = card.matched ? card.color.fill : 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 4;
-    roundedRect(card.x+6,card.y+6,card.w-12,card.h-12,20);
-    ctx.stroke();
-
-    if(card.faceUp || card.matched){
-      // dino icon
-      const cx = card.x + card.w/2;
-      const cy = card.y + card.h/2 + 8;
-      const s = Math.min(card.w,card.h)/120;
-      drawDino(cx,cy,s, card.color.fill, card.color.dark, 'smile');
-      ctx.fillStyle='rgba(255,255,255,0.85)';
-      ctx.font=`800 ${Math.floor(Math.min(card.w,card.h)*0.12)}px system-ui`;
-      ctx.textAlign='center'; ctx.textBaseline='top';
-      ctx.fillText(card.color.name, cx, card.y + 14);
-    }else{
-      ctx.fillStyle='rgba(255,255,255,0.85)';
-      ctx.font=`900 ${Math.floor(Math.min(card.w,card.h)*0.28)}px system-ui`;
-      ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText('?', card.x+card.w/2, card.y+card.h/2);
-    }
-    ctx.restore();
-  }
-
-  function allMatched(){
-    return cards.every(c=>c.matched);
-  }
-
-  // ----------------------------
-  // Top bar UI for games
-  // ----------------------------
-  function drawTopBar(title){
-    const pad = topBar.pad();
-    const h = topBar.h();
-
-    // bar
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillStyle='rgba(255,255,255,0.07)';
     ctx.fillRect(0,0,W,h);
 
-    // back button
-    const back = {x:pad, y:pad*0.7, w:Math.min(140,W*0.22), h:h-pad*1.4, label:'← Menu', bg:'#ffd34a', id:'back'};
-    drawButton(back);
+    const back = {x:pad, y:pad*0.6, w:Math.min(150,W*0.24), h:h-pad*1.2};
+    drawPill(back.x,back.y,back.w,back.h,'#ffd34a');
+    ctx.fillStyle='#071021';
+    ctx.font=`900 ${Math.floor(back.h*0.38)}px system-ui`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('← Menu', back.x+back.w/2, back.y+back.h/2);
 
-    // score
-    ctx.fillStyle='rgba(255,255,255,0.88)';
-    ctx.font=`800 ${Math.floor(h*0.28)}px system-ui`;
-    ctx.textAlign='right'; ctx.textBaseline='middle';
-    ctx.fillText(`Score: ${score}  •  Best: ${best}`, W-pad, h/2);
-
-    // title
     ctx.fillStyle='rgba(255,255,255,0.92)';
     ctx.font=`900 ${Math.floor(h*0.30)}px system-ui`;
     ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillText(title, W/2, h/2);
 
-    ctx.restore();
+    ctx.fillStyle='rgba(255,255,255,0.88)';
+    ctx.font=`800 ${Math.floor(h*0.26)}px system-ui`;
+    ctx.textAlign='right'; ctx.textBaseline='middle';
+    ctx.fillText(`Score ${score} • Best ${best}`, W-pad, h/2);
 
-    // return the back rect for hit test
     return back;
   }
 
-  // ----------------------------
-  // Input handling (Pointer events)
-  // ----------------------------
-  const pointer = {down:false, x:0,y:0};
-
-  canvas.addEventListener('pointerdown', (e)=>{
-    canvas.setPointerCapture(e.pointerId);
-    pointer.down=true;
-    pointer.x=e.clientX; pointer.y=e.clientY;
-
-    if(state===State.HOME){
-      for(const b of buttons){
-        if(pointInRect(pointer.x,pointer.y,b)){
-          beep(520,0.06,'triangle');
-          if(b.id==='tap') startTap();
-          if(b.id==='drag') startDrag();
-          if(b.id==='memory') startMemory();
-          if(b.id==='sound'){
-            audioOn = !audioOn;
-            b.label = audioOn ? 'Geluid: Aan' : 'Geluid: Uit';
-            beep(audioOn?740:220,0.08,'sine');
-          }
-          return;
-        }
-      }
+  // Confetti (klein)
+  const conf=[];
+  function confetti(x,y){
+    for(let i=0;i<18;i++){
+      conf.push({x,y,vx:rnd(-3,3),vy:rnd(-6,-2),g:rnd(0.18,0.26),a:1,c:pick(COLORS).fill,s:rnd(4,7),r:rnd(0,6.2)});
     }
-
-    if(state===State.TAP){
-      // back?
-      const pad = topBar.pad(), h=topBar.h();
-      const back = {x:pad,y:pad*0.7,w:Math.min(140,W*0.22),h:h-pad*1.4};
-      if(pointInRect(pointer.x,pointer.y,back)){ beep(320); setHome(); return; }
-
-      // tap dinos
-      for(const d of tapDinos){
-        if(pointInRect(pointer.x,pointer.y,d.hit)){
-          if(d.color.name===tapTarget.name){
-            score++;
-            best = Math.max(best, score);
-            beep(880,0.08,'sine'); beep(1175,0.08,'sine');
-            spawnConfetti(d.cx, d.cy-40);
-            nextTapRound();
-          }else{
-            score = Math.max(0, score-1);
-            beep(200,0.10,'square');
-          }
-          return;
-        }
-      }
+  }
+  function updConf(){
+    for(let i=conf.length-1;i>=0;i--){
+      const p=conf[i];
+      p.vy+=p.g; p.x+=p.vx; p.y+=p.vy; p.r+=0.12; p.a-=0.014;
+      if(p.a<=0 || p.y>H+50) conf.splice(i,1);
     }
-
-    if(state===State.DRAG){
-      // back?
-      const pad = topBar.pad(), h=topBar.h();
-      const back = {x:pad,y:pad*0.7,w:Math.min(140,W*0.22),h:h-pad*1.4};
-      if(pointInRect(pointer.x,pointer.y,back)){ beep(320); setHome(); return; }
-
-      // pick egg
-      for(let i=eggs.length-1;i>=0;i--){
-        const eg=eggs[i];
-        if(eg.placed) continue;
-        const dx=pointer.x-eg.x, dy=pointer.y-eg.y;
-        if(Math.hypot(dx,dy) <= eg.r*1.05){
-          draggingEgg = eg;
-          dragOff.x = dx; dragOff.y = dy;
-          beep(560,0.05,'triangle');
-          return;
-        }
-      }
+  }
+  function drawConf(){
+    for(const p of conf){
+      ctx.save();
+      ctx.globalAlpha=clamp(p.a,0,1);
+      ctx.translate(p.x,p.y); ctx.rotate(p.r);
+      ctx.fillStyle=p.c;
+      ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s);
+      ctx.restore();
     }
-
-    if(state===State.MEMORY){
-      // back?
-      const pad = topBar.pad(), h=topBar.h();
-      const back = {x:pad,y:pad*0.7,w:Math.min(140,W*0.22),h:h-pad*1.4};
-      if(pointInRect(pointer.x,pointer.y,back)){ beep(320); setHome(); return; }
-
-      if(lock) return;
-      for(const card of cards){
-        if(card.matched || card.faceUp) continue;
-        if(pointInRect(pointer.x,pointer.y,card)){
-          card.faceUp = true;
-          beep(660,0.05,'sine');
-          if(!firstPick){
-            firstPick = card;
-          }else{
-            lock = true;
-            const a = firstPick, b = card;
-            if(a.color.name === b.color.name){
-              setTimeout(()=>{
-                a.matched = b.matched = true;
-                score++;
-                best = Math.max(best, score);
-                spawnConfetti(b.x+b.w/2, b.y+b.h/2);
-                beep(990,0.08,'sine'); beep(1320,0.08,'sine');
-                firstPick = null;
-                lock = false;
-              }, 220);
-            }else{
-              setTimeout(()=>{
-                a.faceUp = false; b.faceUp = false;
-                beep(220,0.10,'square');
-                firstPick = null;
-                lock = false;
-              }, 520);
-            }
-          }
-          return;
-        }
-      }
-    }
-
-  }, {passive:false});
-
-  canvas.addEventListener('pointermove', (e)=>{
-    pointer.x=e.clientX; pointer.y=e.clientY;
-    if(state===State.DRAG && draggingEgg){
-      draggingEgg.x = pointer.x - dragOff.x;
-      draggingEgg.y = pointer.y - dragOff.y;
-    }
-  }, {passive:true});
-
-  canvas.addEventListener('pointerup', ()=>{
-    pointer.down=false;
-
-    if(state===State.DRAG && draggingEgg){
-      // drop logic
-      let placed = false;
-      for(const n of nests){
-        if(n.filled) continue;
-        if(pointInRect(draggingEgg.x, draggingEgg.y, n) && n.color.name === draggingEgg.color.name){
-          draggingEgg.x = n.x + n.w/2;
-          draggingEgg.y = n.y + n.h/2;
-          draggingEgg.placed = true;
-          n.filled = true;
-          score++;
-          best = Math.max(best, score);
-          spawnConfetti(draggingEgg.x, draggingEgg.y-20);
-          beep(880,0.08,'sine'); beep(1175,0.08,'sine');
-          placed = true;
-          break;
-        }
-      }
-      if(!placed){
-        // snap back
-        draggingEgg.x = draggingEgg.homeX;
-        draggingEgg.y = draggingEgg.homeY;
-        beep(240,0.08,'square');
-      }
-      draggingEgg = null;
-
-      if(allEggsPlaced()){
-        // new round
-        setTimeout(()=>{ setupDrag(); }, 600);
-      }
-    }
-  }, {passive:true});
-
-  // ----------------------------
-  // Background
-  // ----------------------------
-  function drawBackground(){
-    // sky gradient
-    const g = ctx.createLinearGradient(0,0,0,H);
-    g.addColorStop(0,'#101b33');
-    g.addColorStop(1,'#0b1220');
-    ctx.fillStyle = g;
-    ctx.fillRect(0,0,W,H);
-
-    // soft stars
-    ctx.save();
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = 'white';
-    const n = Math.floor((W*H)/45000);
-    for(let i=0;i<n;i++){
-      const x = (Math.sin(i*999)+1)*0.5*W;
-      const y = (Math.sin(i*333)+1)*0.5*H*0.55;
-      const r = (Math.sin(i*777)+1)*0.5*1.6;
-      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
-    }
-    ctx.restore();
-
-    // ground
-    ctx.fillStyle = 'rgba(70,208,125,0.10)';
-    ctx.fillRect(0,H*0.78,W,H*0.22);
-
-    // hills
-    ctx.save();
-    ctx.globalAlpha=0.18;
-    ctx.fillStyle='#46d07d';
-    ctx.beginPath();
-    ctx.moveTo(0,H*0.78);
-    ctx.quadraticCurveTo(W*0.18,H*0.70,W*0.40,H*0.78);
-    ctx.quadraticCurveTo(W*0.60,H*0.86,W*0.78,H*0.78);
-    ctx.quadraticCurveTo(W*0.90,H*0.74,W,H*0.78);
-    ctx.lineTo(W,H);
-    ctx.lineTo(0,H);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
-  // ----------------------------
-  // Render per state
-  // ----------------------------
+  // ---------- Input ----------
+  let downBtn = null;
+
+  canvas.addEventListener('pointerdown', (e)=>{
+    const p = toCanvasPos(e);
+    canvas.setPointerCapture(e.pointerId);
+
+    // home
+    if(state===State.HOME){
+      for(const b of buttons){
+        if(inRect(p,b)){
+          b.pressed=true; downBtn=b;
+          beep(520,0.06);
+          return;
+        }
+      }
+      return;
+    }
+
+    // tap game
+    if(state===State.TAP){
+      const back = topbar(''); // only for hitbox calc? we re-calc below cleaner:
+      // (we don't want to draw here; so just compute)
+      const pad = Math.max(12, Math.min(18, W*0.03));
+      const h = Math.max(64, Math.min(76, H*0.10));
+      const backRect = {x:pad, y:pad*0.6, w:Math.min(150,W*0.24), h:h-pad*1.2};
+
+      if(inRect(p, backRect)){ beep(320,0.06); state=State.HOME; layoutHome(); return; }
+
+      for(const d of tapDinos){
+        if(inRect(p, d.hit)){
+          if(d.color.name === tapTarget.name){
+            score++; best=Math.max(best,score);
+            confetti(d.cx, d.cy-60);
+            beep(880,0.08); beep(1180,0.08);
+            nextTap();
+          }else{
+            score=Math.max(0,score-1);
+            beep(220,0.10);
+          }
+          return;
+        }
+      }
+    }
+  }, {passive:true});
+
+  canvas.addEventListener('pointerup', (e)=>{
+    const p = toCanvasPos(e);
+
+    if(state===State.HOME && downBtn){
+      const b = downBtn;
+      b.pressed=false; downBtn=null;
+
+      if(inRect(p,b)){
+        if(b.id==='tap') startTap();
+        if(b.id==='drag'){ beep(420,0.06); /* later */ }
+        if(b.id==='memory'){ beep(420,0.06); /* later */ }
+        if(b.id==='sound'){
+          audioOn=!audioOn;
+          b.label = audioOn?'Geluid: Aan':'Geluid: Uit';
+          beep(audioOn?740:220,0.08);
+        }
+      }
+    }
+  }, {passive:true});
+
+  // ---------- Render ----------
   function renderHome(){
-    drawTitle('DinoPret', Math.max(22,H*0.08));
-    drawSub('Kies een spelletje!', Math.max(22,H*0.08) + Math.min(W,H)*0.075);
+    drawTitle('DinoPret', Math.max(22,H*0.07));
+    drawSub('Kies een spelletje!', Math.max(22,H*0.07) + Math.min(W,H)*0.078);
 
-    // big mascot
-    const cx = W*0.50, cy = H*0.28;
-    const s = Math.min(3.2, Math.max(2.0, Math.min(W,H)/240));
-    drawDino(cx,cy,s, '#46d07d','#2aa65b','smile');
+    // Mascot (groot)
+    const s = Math.min(3.6, Math.max(2.4, Math.min(W,H)/230));
+    drawDino(W*0.5, H*0.28, s, '#46d07d','#2aa65b');
 
-    // buttons
-    for(const b of buttons) drawButton(b);
+    for(const b of buttons) drawBtn(b);
 
-    // tiny hint
     ctx.fillStyle='rgba(255,255,255,0.65)';
-    ctx.font=`700 ${Math.floor(Math.min(W,H)*0.028)}px system-ui`;
+    ctx.font=`800 ${Math.floor(Math.min(W,H)*0.026)}px system-ui`;
     ctx.textAlign='center'; ctx.textBaseline='bottom';
-    ctx.fillText('Tip: tik op “Geluid” als je iPhone stil is.', W/2, H-18);
+    ctx.fillText('Tip: voeg toe aan beginscherm voor “app” gevoel.', W/2, H-16);
   }
 
   function renderTap(){
-    const backRect = drawTopBar('Tik de Dino');
-    const pad = topBar.pad();
+    const backRect = topbar('Tik de Dino');
+    drawSub(`Tik de ${tapTarget.name} dino!`, backRect.y + backRect.h + 14);
 
-    drawSub(`Tik de ${tapTarget.name} dino!`, topBar.h()+pad*0.6);
-
-    // dinos
     for(const d of tapDinos){
-      // soft card
-      drawShadowed(()=>{
-        ctx.fillStyle='rgba(255,255,255,0.07)';
-        roundedRect(d.hit.x,d.hit.y,d.hit.w,d.hit.h,26);
+      shadow(()=>{
+        ctx.fillStyle='rgba(255,255,255,0.08)';
+        rr(d.hit.x,d.hit.y,d.hit.w,d.hit.h,28);
         ctx.fill();
       });
-      drawDino(d.cx, d.cy, Math.min(2.8, Math.max(2.0, Math.min(W,H)/260)), d.color.fill, d.color.dark, 'smile');
-    }
 
-    // back hint area invisible; backRect is used only for hit-test above
-    void backRect;
-  }
+      // extra duidelijke rand
+      ctx.strokeStyle='rgba(255,255,255,0.14)';
+      ctx.lineWidth=3;
+      rr(d.hit.x+8,d.hit.y+8,d.hit.w-16,d.hit.h-16,22);
+      ctx.stroke();
 
-  function renderDrag(){
-    const pad = topBar.pad();
-    drawTopBar('Sleep het Ei');
-    drawSub('Sleep het ei naar het juiste nest!', topBar.h()+pad*0.6);
-
-    // nests
-    for(const n of nests) drawNest(n);
-
-    // eggs (draw placed first, then dragging last)
-    const normal = eggs.filter(e=>e!==draggingEgg);
-    for(const e of normal) drawEgg(e);
-    if(draggingEgg) drawEgg(draggingEgg);
-  }
-
-  function renderMemory(){
-    const pad = topBar.pad();
-    drawTopBar('Dino Memory');
-    drawSub('Zoek dezelfde dino’s bij elkaar!', topBar.h()+pad*0.6);
-
-    for(const c of cards) drawCard(c);
-
-    if(allMatched()){
-      ctx.fillStyle='rgba(255,255,255,0.92)';
-      ctx.font=`900 ${Math.floor(Math.min(W,H)*0.06)}px system-ui`;
-      ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText('Goed gedaan!', W/2, H*0.80);
+      drawDino(d.cx, d.cy, d.s, d.color.fill, d.color.dark);
     }
   }
 
-  // ----------------------------
-  // Main loop
-  // ----------------------------
-  function tick(){
-    drawBackground();
-
-    // floating doodles
-    ctx.save();
-    ctx.globalAlpha=0.20;
-    ctx.fillStyle='rgba(255,255,255,0.12)';
-    for(let i=0;i<6;i++){
-      const t = performance.now()*0.001;
-      const x = (i+1)*W/7 + Math.sin(t*0.7+i)*18;
-      const y = H*0.16 + Math.cos(t*0.6+i*2.1)*12;
-      ctx.beginPath(); ctx.arc(x,y, 10+Math.sin(t+i)*3, 0, Math.PI*2); ctx.fill();
-    }
-    ctx.restore();
+  function loop(){
+    drawBg();
 
     if(state===State.HOME) renderHome();
-    if(state===State.TAP) renderTap();
-    if(state===State.DRAG) renderDrag();
-    if(state===State.MEMORY) renderMemory();
+    if(state===State.TAP)  renderTap();
 
-    updateConfetti();
-    drawConfetti();
-
-    requestAnimationFrame(tick);
+    updConf(); drawConf();
+    requestAnimationFrame(loop);
   }
+  loop();
 
-  // init
-  setHome();
-  tick();
 })();
 </script>
 </body>
